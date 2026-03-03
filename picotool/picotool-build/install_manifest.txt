@@ -1,0 +1,7 @@
+/home/saida/microROS/picotool/picotool/picotool
+/home/saida/microROS/picotool/picotool/picotoolTargets.cmake
+/home/saida/microROS/picotool/picotool/picotoolTargets-release.cmake
+/home/saida/microROS/picotool/picotool/picotoolConfig.cmake
+/home/saida/microROS/picotool/picotool/picotoolConfigVersion.cmake
+/home/saida/microROS/picotool/picotool/enc_bootloader.elf
+/home/saida/microROS/picotool/picotool/enc_bootloader_mbedtls.elf
