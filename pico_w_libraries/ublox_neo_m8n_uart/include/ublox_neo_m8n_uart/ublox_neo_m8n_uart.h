@@ -5,14 +5,14 @@
 #include <array>
 #include <ctime>
 
-#include "hardware_uart_utility/hardware_uart_utility.h"
+#include "uart_controller/uart_controller.h"
 
 class ublox_neo_m8n_uart {
 
     //the $GPGGA sentence provides: $GPGGA,hhmmss.ss,lat,NS,lon,EW,fix,sats,hdop,alt,M,geoid_sep,M,,*checksum
     private:
 
-    hardware_uart_utility::uart_Controller uart_controller;
+    UART_Controller uart_controller;
 
     char buffer[128];
     size_t buffer_index;

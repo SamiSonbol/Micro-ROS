@@ -1,0 +1,2 @@
+include("$ENV{MICROROS_PATH}/pico_w_libraries/helper_functions.cmake")
+add_library_from_explicit_source_and_include_folder_paths(math "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")

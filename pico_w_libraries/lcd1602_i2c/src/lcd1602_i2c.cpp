@@ -1,21 +1,23 @@
 #include "lcd1602_i2c/lcd1602_i2c.h"
 
-void lcd1602_i2c::pulse_enable(const uint8_t& data) {
+void lcd1602_i2c::pulse_enable(const uint8_t& data) const {
 
-    this->i2c_controller.write_byte(this->device_address, data | ENABLE | LCD_BACKLIGHT);
+    uint8_t command = data | ENABLE | LCD_BACKLIGHT;
+    this->i2c_controller.write_blocking(this->device_address, &command, 1, false);
     sleep_us(1);
-    this->i2c_controller.write_byte(this->device_address, (data & ~ENABLE) | LCD_BACKLIGHT);
+    command = data & ~ENABLE | LCD_BACKLIGHT;
+    this->i2c_controller.write_blocking(this->device_address, &command, 1, true);
     sleep_us(40);
 
 };
 
-void lcd1602_i2c::write_4bits(const uint8_t& nibble) {
+void lcd1602_i2c::write_4bits(const uint8_t& nibble) const {
 
     this->pulse_enable(nibble | LCD_BACKLIGHT);
 
 };
 
-void lcd1602_i2c::send(const uint8_t& value, const bool& is_data) {
+void lcd1602_i2c::send(const uint8_t& value, const bool& is_data) const {
 
     uint8_t control = is_data ? REGISTER_SELECT : 0x00;
 
@@ -26,25 +28,25 @@ void lcd1602_i2c::send(const uint8_t& value, const bool& is_data) {
     this->write_4bits(((value << 4) & 0xF0) | control);
 
 };
-void lcd1602_i2c::send_command(const uint8_t& command) {
+void lcd1602_i2c::send_command(const uint8_t& command) const {
 
     this->send(command, false);
 
 };
-void lcd1602_i2c::send_data(const uint8_t& data) {
+void lcd1602_i2c::send_data(const uint8_t& data) const {
 
     this->send(data, true);
 
 };
 
-void lcd1602_i2c::clear() {
+void lcd1602_i2c::clear() const {
 
     this->send_command(0x01);//clear display
     sleep_ms(2);//clear command delay
 
 };
 
-void lcd1602_i2c::set_cursor(const uint8_t& column, const uint8_t& row) {
+void lcd1602_i2c::set_cursor(const uint8_t& column, const uint8_t& row) const {
 
     static const uint8_t row_offsets[] = {0x00, 0x40, 0x14, 0x54};
 
@@ -60,14 +62,14 @@ void lcd1602_i2c::set_cursor(const uint8_t& column, const uint8_t& row) {
     };
 
 };
-void lcd1602_i2c::reset_cursor() {
+void lcd1602_i2c::reset_cursor() const {
 
     this->send_command(0x02);//return home command
     sleep_ms(2);
 
 };
 
-void lcd1602_i2c::print_line(const std::string& text) {
+void lcd1602_i2c::print_line(const std::string& text) const {
 
     size_t length = text.length() >= 16 ? 16 : text.size();
     for (size_t i = 0; i < length; i++) {
@@ -77,27 +79,27 @@ void lcd1602_i2c::print_line(const std::string& text) {
     };
 
 };
-void lcd1602_i2c::print_line(const std::string& text, const uint8_t& row) {
+void lcd1602_i2c::print_line(const std::string& text, const uint8_t& row) const {
 
     this->set_cursor(0, row);
     this->print_line(text);
 
 };
 
-void lcd1602_i2c::print_line_with_delay(const std::string& text, const uint32_t& delay_ms) {
+void lcd1602_i2c::print_line_with_delay(const std::string& text, const uint32_t& delay_ms) const {
 
     this->print_line(text);
     sleep_ms(delay_ms);
 
 };
-void lcd1602_i2c::print_line_with_delay(const std::string& text, const uint8_t& row, const uint32_t& delay_ms) {
+void lcd1602_i2c::print_line_with_delay(const std::string& text, const uint8_t& row, const uint32_t& delay_ms) const {
 
     this->print_line(text, row);
     sleep_ms(delay_ms);
 
 };
 
-void lcd1602_i2c::print_line_scrolling_blocking(const std::string& text, const uint8_t& row, const uint32_t& delay_ms) {
+void lcd1602_i2c::print_line_scrolling_blocking(const std::string& text, const uint8_t& row, const uint32_t& delay_ms) const {
 
     std::string padded_message = text;
 
@@ -120,7 +122,7 @@ void lcd1602_i2c::print_line_scrolling_blocking(const std::string& text, const u
 
 };
 
-void lcd1602_i2c::print(const std::string& text) {
+void lcd1602_i2c::print(const std::string& text) const {
 
     this->clear();
     this->reset_cursor();
@@ -139,7 +141,7 @@ void lcd1602_i2c::print(const std::string& text) {
     };
 
 };
-void lcd1602_i2c::print_with_delay(const std::string& text, const uint32_t& delay_ms) {
+void lcd1602_i2c::print_with_delay(const std::string& text, const uint32_t& delay_ms) const {
 
     this->print(text);
     sleep_ms(delay_ms);
@@ -170,9 +172,9 @@ void lcd1602_i2c::initialize() {
     this->clear();
 
 };
-lcd1602_i2c::lcd1602_i2c(i2c_inst_t* i2c_port, const uint& GPIO_SDA_pin, const uint& GPIO_SDL_pin, const uint& baudrate) : 
+lcd1602_i2c::lcd1602_i2c(const I2C_Controller& i2c_controller) : 
 
-    i2c_controller(i2c_port, GPIO_SDA_pin, GPIO_SDL_pin, baudrate) {
+    i2c_controller(i2c_controller) {
 
     this->initialize();
 

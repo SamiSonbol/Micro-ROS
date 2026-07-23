@@ -35,12 +35,12 @@ void mpu6050::mpu6050_i2c::reset() {
     // Two byte reset. First byte register, second byte data
     // There are a load more options to set up the device in different ways that could be added here
     uint8_t buf[] = {0x6B, 0x80};
-    this->i2c_controller.write(this->device_address, buf, 2, false);
+    this->i2c_controller.write_blocking(this->device_address, buf, 2, false);
     sleep_ms(100); // Allow device to reset and stabilize
 
     // Clear sleep mode (0x6B register, 0x00 value)
     buf[1] = 0x00;  // Clear sleep mode by writing 0x00 to the 0x6B register
-    this->i2c_controller.write(this->device_address, buf, 2, false);
+    this->i2c_controller.write_blocking(this->device_address, buf, 2, false);
     sleep_ms(100); // Allow stabilization after waking up
 
 };
@@ -68,7 +68,7 @@ void mpu6050::mpu6050_i2c::set_DLPF_CFG(const uint8_t& strength) {
 
     };
     
-    this->i2c_controller.write(this->device_address, buffer, sizeof(buffer));
+    this->i2c_controller.write_blocking(this->device_address, buffer, sizeof(buffer));
     sleep_ms(100);
 
 };
@@ -107,7 +107,7 @@ void mpu6050::mpu6050_i2c::set_gyroscope_range_sensitivity(const double& range_s
 
     };   
 
-    this->i2c_controller.write(this->device_address, buffer, sizeof(buffer));
+    this->i2c_controller.write_blocking(this->device_address, buffer, sizeof(buffer));
     sleep_ms(100); //allow device to reset and stabilize
 
 };
@@ -146,7 +146,7 @@ void mpu6050::mpu6050_i2c::set_accelerometer_range_sensitivity(const double& ran
 
     };
 
-    this->i2c_controller.write(this->device_address, buffer, sizeof(buffer));
+    this->i2c_controller.write_blocking(this->device_address, buffer, sizeof(buffer));
     sleep_ms(100); //allow device to reset and stabilize
 
 };
@@ -161,7 +161,7 @@ void mpu6050::mpu6050_i2c::read_raw_data(int16_t raw_angular_velocity_data[3], i
 
     // Start reading acceleration registers from register 0x3B for 6 bytes
     uint8_t val = 0x3B;
-    this->i2c_controller.read(this->device_address, &val, buffer, sizeof(buffer));
+    this->i2c_controller.read_blocking(this->device_address, &val, buffer, sizeof(buffer));
 
     for (int i = 0; i < 3; i++) {
 
@@ -172,7 +172,7 @@ void mpu6050::mpu6050_i2c::read_raw_data(int16_t raw_angular_velocity_data[3], i
     // Now gyro data from reg 0x43 for 6 bytes
     // The register is auto incrementing on each read
     val = 0x43;
-    this->i2c_controller.read(this->device_address, &val, buffer, sizeof(buffer));
+    this->i2c_controller.read_blocking(this->device_address, &val, buffer, sizeof(buffer));
 
     for (int i = 0; i < 3; i++) {
 
@@ -183,7 +183,7 @@ void mpu6050::mpu6050_i2c::read_raw_data(int16_t raw_angular_velocity_data[3], i
     // Now temperature from reg 0x41 for 2 bytes
     // The register is auto incrementing on each read
     val = 0x41;
-    this->i2c_controller.read(this->device_address, &val, buffer, 2);
+    this->i2c_controller.read_blocking(this->device_address, &val, buffer, 2);
 
     this->temperature = (int16_t)(buffer[0] << 8 | buffer[1]);
 

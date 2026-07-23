@@ -1,261 +1,346 @@
 #include "mpu9250_i2c/mpu9250_i2c.h"
 
-void mpu9250::mpu9250_i2c::reset() {
+//sensitivity scale factors for MPU9250, they are taken from the official datasheet
+static const double MPU9250::lookup_sensor_sensitivity_scale_factor(const Sensors_Full_Scale_Ranges& sensor_full_scale_range) {
 
-    //two byte reset. First byte register, second byte data
-    uint8_t buf[] = {0x6B, 0x80};
-    this->i2c_controller.write(this->device_address, buf, 2, false);
+    switch(sensor_full_scale_range) {
+
+        case(Sensors_Full_Scale_Ranges::GYROSCOPE_250s): return 131.0;//LSB/(°/s) for ±250°/s range
+        case(Sensors_Full_Scale_Ranges::GYROSCOPE_500s): return 65.5;//LSB/(°/s) for ±500°/s range
+        case(Sensors_Full_Scale_Ranges::GYROSCOPE_1000s): return 32.8;//LSB/(°/s) for ±1000°/s range
+        case(Sensors_Full_Scale_Ranges::GYROSCOPE_2000s): return 16.4;//LSB/(°/s) for ±2000°/s range
+
+        case(Sensors_Full_Scale_Ranges::ACCELEROMETER_2g): return 16384.0;//LSB/g for ±2g range
+        case(Sensors_Full_Scale_Ranges::ACCELEROMETER_4g): return 8192.0;//LSB/g for ±4g range
+        case(Sensors_Full_Scale_Ranges::ACCELEROMETER_8g): return 4096.0;//LSB/g for ±8g range
+        case(Sensors_Full_Scale_Ranges::ACCELEROMETER_16g): return 2048.0;//LSB/g for ±16g range
+
+        case(Sensors_Full_Scale_Ranges::MAGNETOMETER_4800uT): return 0.6;//LSB/µT for ±4800uT range
+
+        default: { std::cerr << "ERROR: invalid sensor full scale range was inputted"; exit(EXIT_FAILURE); };
+
+    };
+
+};
+
+void MPU9250::MPU9250_I2C::reset() {
+
+    //reset all registers
+    uint8_t buf[] = {Register_Address::PWR_MGMT_1, Register_Set::RESET_ALL};
+    this->i2c_controller.write_blocking(this->device_address, buf, 2, false);
     sleep_ms(100);//allow device to reset and stabilize
 
-    //clear sleep mode (0x6B register, 0x00 value)
-    buf[1] = 0x00;//clear sleep mode by writing 0x00 to the 0x6B register
-    this->i2c_controller.write(this->device_address, buf, 2, false);
-    sleep_ms(100);//allow stabilization after waking up
-
     //disable I2C Master Mode
-    buf[0] = 0x6A; buf[1] = 0x00;
-    this->i2c_controller.write(this->device_address, buf, 2, false);//USER_CTRL: clear I2C master enable
-    sleep_ms(100);
+    buf[0] = Register_Address::USER_CTRL; buf[1] = Register_Set::DISABLE_I2C_MASTER_MODE;
+    this->i2c_controller.write_blocking(this->device_address, buf, 2, false);//USER_CTRL: clear I2C master enable
+    sleep_ms(5);
 
     //INT_PIN_CFG = 0x02 (enable I2C bypass)
-    buf[0] = 0x37; buf[1] = 0x02;
-    this->i2c_controller.write(this->device_address, buf, 2, false);
-    sleep_ms(100);
+    buf[0] = Register_Address::INT_PIN_CFG; buf[1] = Register_Set::ENABLE_BYPASS_MODE;
+    this->i2c_controller.write_blocking(this->device_address, buf, 2, false);
+    sleep_ms(5);
 
-    //power down magnetometer
-    buf[0] = 0x0A; buf[1] = 0x00;
-    i2c_controller.write(this->magnetometer_address, buf, 2, false);
-    sleep_ms(100);
+    //we reset the magnetometer by setting the SRST (soft reset) bit to 1 in the register CNTL2 at address 0x0B
+    //buf[0] = Register_Address::MAGNETOMETER_CNTL2; buf[1] = Register_Set::MAGNETOMETER_SOFT_RESET; 
+    //i2c_controller.write_blocking(this->magnetometer_address, buf, 2, false);
+    //sleep_ms(100);
 
-    //enter Fuse ROM access mode
-    buf[0] = 0x0A; buf[1] = 0x0F;
-    i2c_controller.write(this->magnetometer_address, buf, 2, false);
-    sleep_ms(100);
+    //we power the magentometer in "continuous measurement mode 2" which is the fastest reading with hghest power consumption; thus,
+    //we set the bits MODE2 and MODE1 to 1 in the register CNTL1 at address 0x0A
+    buf[0] = Register_Address::MAGNETOMETER_CNTL1; buf[1] = Register_Set::MAGNETOMETER_CONTINUOUS_MEASUREMENT_MODE_2; 
+    i2c_controller.write_blocking(this->magnetometer_address, buf, 2, false);
+    sleep_ms(5);
 
-    //read ASA calibration registers (0x10–0x12)
-    uint8_t reg = 0x10;
+    //we read the magnetometer sensitivity adjustement values for xyz from the registers ASAX, ASAY and ASAZ
+    //from the addresses 0x10, 0x11 and 0x12 respectively and store them for later use
+    //MPU automatically increments the address we read from when we specify in the parameter that we want to read multiple bytes; hence, we read all 3 addresses in one single read call
     uint8_t ASA[3];
-    i2c_controller.read(this->magnetometer_address, &reg, ASA, 3);
+    i2c_controller.read_blocking(this->magnetometer_address, &Register_Address::MAGNETOMETER_ASAX, ASA, 3);
     for(size_t i = 0; i < 3; i++) { this->magnetometer_ASA_calibration[i] = ASA[i]; };
-
-    //power down magnetometer again
-    buf[0] = 0x0A; buf[1] = 0x00;  
-    i2c_controller.write(this->magnetometer_address, buf, 2, false);
-    sleep_ms(100);
-
-    //CNTL1: 0x16 = 16-bit + Continuous Mode 2 for magnetometer
-    buf[0] = 0x0A; buf[1] = 0x16; 
-    i2c_controller.write(this->magnetometer_address, buf, 2, false);
-    sleep_ms(100);
 
 };
 
 //filtering strength ranges from 0 (no filtering) to 6(maximum filtering). More filtering means smoother readings but less responsiveness, whilst less filtering means more responsivenes but more noise and jitter
-void mpu9250::mpu9250_i2c::set_DLPF_CFG(const uint8_t& strength) {
+void MPU9250::MPU9250_I2C::set_DLPF_CFG(const uint8_t& strength) {
 
-    uint8_t buffer[] = {0x1A, 0x00};
+    bool disable_filter = false;
+    uint8_t filter_strength;
+    uint8_t buffer[2];
     switch(strength) {
 
-        case 0: { buffer[1] = 0x00 << 3; break; };
-        case 1: { buffer[1] = 0x01 << 3; break; };
-        case 2: { buffer[1] = 0x02 << 3; break; };
-        case 3: { buffer[1] = 0x03 << 3; break; };
-        case 4: { buffer[1] = 0x04 << 3; break; };
-        case 5: { buffer[1] = 0x05 << 3; break; };
-        case 6: { buffer[1] = 0x06 << 3; break; };
-        default: { 
-            
-            printf("WARNING: invalid DLPF_CFG was inputted! Filtering strength set to low filtering (value: 1)\n");
-            buffer[1] = 0x01 << 3;
-            break;
-        
-        };
+        case 0: filter_strength = Register_Set::DLPF_CFG_0; disable_filter = true; break;
+        case 1: filter_strength = Register_Set::DLPF_CFG_1; break;
+        case 2: filter_strength = Register_Set::DLPF_CFG_2; break;
+        case 3: filter_strength = Register_Set::DLPF_CFG_3; break;
+        case 4: filter_strength = Register_Set::DLPF_CFG_4; break;
+        case 5: filter_strength = Register_Set::DLPF_CFG_5; break;
+        case 6: filter_strength = Register_Set::DLPF_CFG_6; break;
+        default: filter_strength = Register_Set::DLPF_CFG_0; disable_filter = true; printf("WARNING: invalid DLPF_CFG was inputted! Filtering strength set to no filtering (value: 0)\n");
 
     };
     
-    this->i2c_controller.write(this->device_address, buffer, 2);
-    sleep_ms(100);
+    //we first read the register we want to modify then toggle only the bits we need; thus we avoid mistakenly overriding anything set before this operation 
+    buffer[0] = Register_Address::CONFIG;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], filter_strength);
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, false);
+    sleep_ms(5);
+
+    buffer[0] = Register_Address::ACCEL_CONFIG2;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], filter_strength);
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, false);
+    sleep_ms(5);
+
+    buffer[0] = Register_Address::GYRO_CONFIG;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], Register_Set::GYROSCOPE_ENABLE_DLPF_CFG);
+    if (disable_filter) { serial_communication_utility::toggle_bits_on(buffer[1], Register_Set::GYROSCOPE_DISABLE_DLPF_CFG); };
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, false);
+    sleep_ms(5);
+
+    buffer[0] = Register_Address::ACCEL_CONFIG2;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], Register_Set::ACCELEROMETER_ENABLE_DLPF_CFG);
+    if (disable_filter) { serial_communication_utility::toggle_bits_on(buffer[1], Register_Set::ACCELEROMETER_DISABLE_DLPF_CFG); };
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, true); //closing the communication through setting the last parameter to True
+    sleep_ms(5);
 
 };
 
-//parameter should be one of the following: 1, 2, 3, 4. Each number represents the following range respectively: +-250/s +-500/s +-1000/s +-2000/s
-void mpu9250::mpu9250_i2c::set_gyroscope_range_sensitivity(const double& range_sensitivity) {
+void MPU9250::MPU9250_I2C::set_gyroscope_range(const Sensors_Full_Scale_Ranges& full_scale_range) {
 
-    const double EPSILON = 1e-6;
-    uint8_t buffer[] = {0x1B, 0x00};
+    uint8_t range;
+    uint8_t buffer[2];
+    switch(full_scale_range) {
+
+        case (Sensors_Full_Scale_Ranges::GYROSCOPE_250s): range = Register_Set::GYROSCOPE_FULL_SCALE_RANGE_250s; break;
+        case (Sensors_Full_Scale_Ranges::GYROSCOPE_500s): range = Register_Set::GYROSCOPE_FULL_SCALE_RANGE_500s; break;
+        case (Sensors_Full_Scale_Ranges::GYROSCOPE_1000s): range = Register_Set::GYROSCOPE_FULL_SCALE_RANGE_1000s; break;
+        case (Sensors_Full_Scale_Ranges::GYROSCOPE_2000s): range = Register_Set::GYROSCOPE_FULL_SCALE_RANGE_2000s; break;
+        default: { std::cerr << "ERROR: invalid sensor full scale range was inputted"; exit(EXIT_FAILURE); };
         
-    if (std::abs(range_sensitivity - mpu9250::ANGULAR_VELOCITY_SCALE_250s_RANGE) < EPSILON) {
-
-        buffer[1] = 0x00 << 3; this->ANGULAR_VELOCITY_SCALE = mpu9250::ANGULAR_VELOCITY_SCALE_250s_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::ANGULAR_VELOCITY_SCALE_500s_RANGE) < EPSILON) {
-
-        buffer[1] = 0x01 << 3; this->ANGULAR_VELOCITY_SCALE = mpu9250::ANGULAR_VELOCITY_SCALE_500s_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::ANGULAR_VELOCITY_SCALE_1000s_RANGE) < EPSILON) {
-
-        buffer[1] = 0x02 << 3; this->ANGULAR_VELOCITY_SCALE = mpu9250::ANGULAR_VELOCITY_SCALE_1000s_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::ANGULAR_VELOCITY_SCALE_2000s_RANGE) < EPSILON) {
-
-        buffer[1] = 0x03 << 3; this->ANGULAR_VELOCITY_SCALE = mpu9250::ANGULAR_VELOCITY_SCALE_2000s_RANGE;
-
-    }
-    else {
-
-        printf("Warning: inputed invalid sensitivity range for mpu9250 gyroscope! Lowest range will be used\n");
-        this->ANGULAR_VELOCITY_SCALE = mpu9250::ANGULAR_VELOCITY_SCALE_250s_RANGE;
-        buffer[1] = 0x00 << 3;
-
-    };   
-
-    this->i2c_controller.write(this->device_address, buffer, 2);
-    sleep_ms(100);//allow device to reset and stabilize
-
-};
-
-//parameter should be one of the following: 1, 2, 3, 4. Each number represents the following range respectively: +-2g +-4g +-8g +-16g
-void mpu9250::mpu9250_i2c::set_accelerometer_range_sensitivity(const double& range_sensitivity) {
-
-    const double EPSILON = 1e-6;
-    uint8_t buffer[] = {0x1C, 0x00};
-
-    if (std::abs(range_sensitivity - mpu9250::LINEAR_ACCELERATION_SCALE_2g_RANGE) < EPSILON) {
-
-        buffer[1] = 0x00 << 3; this->LINEAR_ACCELERATION_SCALE = mpu9250::LINEAR_ACCELERATION_SCALE_2g_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::LINEAR_ACCELERATION_SCALE_4g_RANGE) < EPSILON) {
-
-        buffer[1] = 0x01 << 3; this->LINEAR_ACCELERATION_SCALE = mpu9250::LINEAR_ACCELERATION_SCALE_4g_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::LINEAR_ACCELERATION_SCALE_8g_RANGE) < EPSILON) {
-
-        buffer[1] = 0x02 << 3; this->LINEAR_ACCELERATION_SCALE = mpu9250::LINEAR_ACCELERATION_SCALE_8g_RANGE;
-
-    }
-    else if (std::abs(range_sensitivity - mpu9250::LINEAR_ACCELERATION_SCALE_16g_RANGE) < EPSILON) {
-
-        buffer[1] = 0x03 << 3; this->LINEAR_ACCELERATION_SCALE = mpu9250::LINEAR_ACCELERATION_SCALE_16g_RANGE;
-
-    }
-    else {
-
-        printf("Warning: inputed invalid sensitivity range for mpu6050 accelerator! Lowest range will be used\n");
-        this->LINEAR_ACCELERATION_SCALE = mpu9250::LINEAR_ACCELERATION_SCALE_2g_RANGE;
-        buffer[1] = 0x00 << 3;
-
     };
 
-    this->i2c_controller.write(this->device_address, buffer, 2);
-    sleep_ms(100);//allow device to reset and stabilize
+    //we first read the register we want to modify then toggle only the bits we need; thus we avoid mistakenly overriding anything set before this operation 
+    buffer[0] = Register_Address::GYRO_CONFIG;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], range);
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, false);
+    sleep_ms(5);
 
 };
 
-void mpu9250::mpu9250_i2c::read_raw_data(std::array<int16_t, 3>& angular_velocity_buffer, std::array<int16_t, 3>& linear_acceleration_buffer, std::array<int16_t, 3>& magnetic_field_buffer, int16_t& temperature_buffer) {
+void MPU9250::MPU9250_I2C::set_accelerometer_range(const Sensors_Full_Scale_Ranges& full_scale_range) {
 
-    //for this particular device, we send the device the register we want to read
-    //first, then subsequently read from the device. The register is auto incrementing
-    //so we don't need to keep sending the register we want, just the first.
+    uint8_t range;
+    uint8_t buffer[2];
+    switch(full_scale_range) {
 
+        case (Sensors_Full_Scale_Ranges::ACCELEROMETER_2g): range = Register_Set::ACCELEROMETER_FULL_SCALE_RANGE_2g; break;
+        case (Sensors_Full_Scale_Ranges::ACCELEROMETER_4g): range = Register_Set::ACCELEROMETER_FULL_SCALE_RANGE_4g; break;
+        case (Sensors_Full_Scale_Ranges::ACCELEROMETER_8g): range = Register_Set::ACCELEROMETER_FULL_SCALE_RANGE_8g; break;
+        case (Sensors_Full_Scale_Ranges::ACCELEROMETER_16g): range = Register_Set::ACCELEROMETER_FULL_SCALE_RANGE_16g; break;
+        default: { std::cerr << "ERROR: invalid sensor full scale range was inputted"; exit(EXIT_FAILURE); };
+        
+    };
+
+    //we first read the register we want to modify then toggle only the bits we need; thus we avoid mistakenly overriding anything set before this operation 
+    buffer[0] = Register_Address::ACCEL_CONFIG;
+    this->i2c_controller.read_blocking(this->device_address, &buffer[0], &buffer[1], 1);
+    serial_communication_utility::toggle_bits_on(buffer[1], range);
+    this->i2c_controller.write_blocking(this->device_address, buffer, 2, false);
+    sleep_ms(5);
+
+};
+
+void MPU9250::MPU9250_I2C::read_raw_data(std::array<int16_t, 3>& angular_velocity_buffer, std::array<int16_t, 3>& linear_acceleration_buffer, std::array<int16_t, 3>& magnetic_field_buffer, int16_t& temperature_buffer) {
+
+    //the gyroscope and accelerometer output addresses are from MSB to LSB and are in 2 parts:
+    //first part is bits [15 : 8] while second part is bits [7 : 0] => 2 bytes for each axis => MSB byte followed by LSB byte (big endian)
+    //the magnetometer output addresses and parts are organized in the opposite way as in from LSB to MSB (small endian)
     uint8_t buffer[6];
 
-    //start reading acceleration registers from register 0x3B for 6 bytes
-    uint8_t val = 0x3B;
-    this->i2c_controller.read(this->device_address, &val, buffer, 6);
-    for (int i = 0; i < 3; i++) {
+    //start reading acceleration registers from register ACCEL_XOUT_H at 0x3B for 6 bytes 
+    //which will then increment and keep reading till address ACCEL_ZOUT_L
+    //thus the entire accelerometer output
+    this->i2c_controller.read_blocking(this->device_address, &Register_Address::ACCEL_XOUT_H, buffer, 6);
+    linear_acceleration_buffer[0] = serial_communication_utility::combine_2_bytes(buffer[0], buffer[1]);
+    linear_acceleration_buffer[1] = serial_communication_utility::combine_2_bytes(buffer[2], buffer[3]);
+    linear_acceleration_buffer[2] = serial_communication_utility::combine_2_bytes(buffer[4], buffer[5]);
 
-        //big endian
-        linear_acceleration_buffer[i] = (buffer[i * 2] << 8 | buffer[(i * 2) + 1]);
+    //start reading gyroscope registers from register GYRO_XOUT_H at 0x43 for 6 bytes 
+    //which will then increment and keep reading till address GYRO_ZOUT_L
+    //thus the entire gyroscope output
+    this->i2c_controller.read_blocking(this->device_address, &Register_Address::GYRO_XOUT_H, buffer, 6);
+    angular_velocity_buffer[0] = serial_communication_utility::combine_2_bytes(buffer[0], buffer[1]);
+    angular_velocity_buffer[1] = serial_communication_utility::combine_2_bytes(buffer[2], buffer[3]);
+    angular_velocity_buffer[2] = serial_communication_utility::combine_2_bytes(buffer[4], buffer[5]);
 
-    };
+    //start reading thermometer registers from register TEMP_OUT_H at 0x41 for 2 bytes 
+    //which will then increment and keep reading till address TEMP_OUT_L
+    //thus the entire temperature output
+    this->i2c_controller.read_blocking(this->device_address, &Register_Address::TEMP_OUT_H, buffer, 2);
+    temperature_buffer = serial_communication_utility::combine_2_bytes(buffer[0], buffer[1]);
 
-    //now gyro data from reg 0x43 for 6 bytes
-    //the register is auto incrementing on each read
-    val = 0x43;
-    this->i2c_controller.read(this->device_address, &val, buffer, 6);
-    for (int i = 0; i < 3; i++) {
-
-        //big endian
-        angular_velocity_buffer[i] = (buffer[i * 2] << 8 | buffer[(i * 2) + 1]);
-
-    };
-
-    //now temperature from reg 0x41 for 2 bytes
-    //the register is auto incrementing on each read
-    val = 0x41;
-    this->i2c_controller.read(this->device_address, &val, buffer, 2);
-    temperature_buffer = (int16_t)(buffer[0] << 8 | buffer[1]);
-
-    //now magnetometer data starting from reg 0x02 for 8 bytes (status + x,y,z + overflow) 1byte + 6bytes + 1byte
-    uint8_t buffer_magnetometer[8]; 
-    val = 0x02;
-    this->i2c_controller.read(this->magnetometer_address, &val, buffer_magnetometer, 8);
-
-    if ((!(buffer_magnetometer[0] & 0x01)) || (buffer_magnetometer[7] & 0x08)) {//checks if data is not ready yet or for magnetic sensor overflow
-        
-        magnetic_field_buffer.fill(0);
-        return;
-
-    };
-
-    //combine bytes: AK8963 magnetometer uses little endian (LSB first)
-    magnetic_field_buffer[0] = (int16_t)(buffer_magnetometer[1] | (buffer_magnetometer[2] << 8));
-    magnetic_field_buffer[1] = (int16_t)(buffer_magnetometer[3] | (buffer_magnetometer[4] << 8));
-    magnetic_field_buffer[2] = (int16_t)(buffer_magnetometer[5] | (buffer_magnetometer[6] << 8));
+    //start reading magnetometer registers from register MAG_HXL at 0x3H for 6 bytes 
+    //which will then increment and keep reading till address MAG_HZH
+    //thus the entire magnetometer output
+    this->i2c_controller.read_blocking(this->magnetometer_address, &Register_Address::MAG_HXL, buffer, 6);
+    magnetic_field_buffer[0] = serial_communication_utility::combine_2_bytes(buffer[1], buffer[0]);
+    magnetic_field_buffer[1] = serial_communication_utility::combine_2_bytes(buffer[3], buffer[2]);
+    magnetic_field_buffer[2] = serial_communication_utility::combine_2_bytes(buffer[5], buffer[4]);
 
 };
-void mpu9250::mpu9250_i2c::read_and_process_data(std::array<double, 3>& angular_velocity_buffer, std::array<double, 3>& linear_acceleration_buffer, std::array<double, 3>& magnetic_field_buffer, double& processed_temperature_buffer) {
+void MPU9250::MPU9250_I2C::read_and_process_data(std::array<double, 3>& angular_velocity_buffer, std::array<double, 3>& linear_acceleration_buffer, std::array<double, 3>& magnetic_field_buffer, double& processed_temperature_buffer) {
 
     int16_t raw_temperature;
     std::array<int16_t, 3> raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field;  
     this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
 
+    double linear_acceleration_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(this->ACCELEROMETER_FULL_SCALE_RANGE);
+    double angular_velocity_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(this->GYROSCOPE_FULL_SCALE_RANGE);
+    double magnetic_field_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(MPU9250::Sensors_Full_Scale_Ranges::MAGNETOMETER_4800uT);
+
+    double corrected_linear_acceleration, corrected_angular_velocity, corrected_magnetic_field, magnetic_field_sensitivity_adjustment;
     for (size_t i = 0; i < 3; ++i) {
 
         //convert raw acceleration to m/s² and remove bias mean based off of calibration
-        linear_acceleration_buffer[i] = (raw_linear_acceleration[i] / this->LINEAR_ACCELERATION_SCALE) * mpu9250::GRAVITY;
-        linear_acceleration_buffer[i] -= this->LINEAR_ACCELERATION_MEAN[i];
-        if (std::abs(linear_acceleration_buffer[i]) > 100.0) {
-
-            printf("WARNING: invalid extreme linear acceleration detected! linear acceleration set to 100!\n");
-            linear_acceleration_buffer[i] = 100.0;
-
-        };
-
+        corrected_linear_acceleration = raw_linear_acceleration[i] - this->LINEAR_ACCELERATION_BIAS_OFFSET[i];
+        linear_acceleration_buffer[i] = (corrected_linear_acceleration / linear_acceleration_scale) * MPU9250::GRAVITY;
+        //linear_acceleration_buffer[i] -= this->LINEAR_ACCELERATION_MEAN[i]; this is commented out since we shouldnt zero the linear acceleration here if we want to input it in other filters
 
         //convert raw gyro to rad/s and remove bias mean based off of calibration
-        angular_velocity_buffer[i] = (raw_angular_velocity[i] / this->ANGULAR_VELOCITY_SCALE) * mpu9250::DEGREE_TO_RADIANS;
-        angular_velocity_buffer[i] -= this->ANGULAR_VELOCITY_MEAN[i];
+        corrected_angular_velocity = raw_angular_velocity[i] - this->ANGULAR_VELOCITY_MEAN[i];
+        angular_velocity_buffer[i] = (corrected_angular_velocity / angular_velocity_scale) * MPU9250::DEGREE_TO_RADIANS;
 
         //applying the ASA factory sensitivity then scaling the value
-        magnetic_field_buffer[i] = raw_magnetic_field[i] * ((this->magnetometer_ASA_calibration[i] - 128.0)/256.0 + 1.0) * mpu9250::MAGNETIC_FIELD_SCALE_4800s_RANGE;
-        magnetic_field_buffer[i] -= this->MAGNETIC_FIELD_MEAN[i];
+        corrected_magnetic_field = raw_magnetic_field[i] - this->MAGNETIC_FIELD_HARD_IRON_OFFSET[i];
+        magnetic_field_sensitivity_adjustment = ((this->magnetometer_ASA_calibration[i] - 128.0) * 0.5 / 128.0) + 1.0;
+        magnetic_field_buffer[i] = corrected_magnetic_field * magnetic_field_sensitivity_adjustment * magnetic_field_scale;
 
     };
 
     processed_temperature_buffer = (raw_temperature / 340.0) + 36.53;
     
 };
-void mpu9250::mpu9250_i2c::calibrate(const size_t& n_samples) {
+void MPU9250::MPU9250_I2C::calibrate_accelerometer(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD) {
+
+    //the average of all sampled values on each axis with orientation up or down
+    double x_axis_up_mean = 0.0;
+    double x_axis_down_mean = 0.0;
+
+    double y_axis_up_mean = 0.0;
+    double y_axis_down_mean = 0.0;
+
+    double z_axis_up_mean = 0.0;
+    double z_axis_down_mean = 0.0;
+    
+    size_t n_samples_for_each_axis_orientation = std::max((int)(n_samples / 6), 1);
+    
+    int16_t raw_temperature;
+    std::array<int16_t, 3> raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field;
+
+    LCD.print_with_delay("calibrating Accelerometer", 1000);
+    LCD.print("tilt accel +X and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //x_axis_up
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        x_axis_up_mean += raw_linear_acceleration[0];
+        sleep_ms(5);
+
+    };
+    x_axis_up_mean /= n_samples_for_each_axis_orientation;
+
+    LCD.print("tilt accel -X and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //x_axis_down
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        x_axis_down_mean += raw_linear_acceleration[0];
+        sleep_ms(5);
+
+    };
+    x_axis_down_mean /= n_samples_for_each_axis_orientation;
+
+    LCD.print("tilt accel +Y and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //y_axis_up
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        y_axis_up_mean += raw_linear_acceleration[1];
+        sleep_ms(5);
+
+    };
+    y_axis_up_mean /= n_samples_for_each_axis_orientation;
+
+    LCD.print("tilt accel -Y and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //y_axis_down
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        y_axis_down_mean += raw_linear_acceleration[1];
+        sleep_ms(5);
+
+    };
+    y_axis_down_mean /= n_samples_for_each_axis_orientation;
+
+    LCD.print("tilt accel +Z and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //z_axis_up
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        z_axis_up_mean += raw_linear_acceleration[2];
+        sleep_ms(5);
+
+    };
+    z_axis_up_mean /= n_samples_for_each_axis_orientation;
+
+    LCD.print("tilt accel -Z and click ready");
+    button.wait_till_pressed();
+    LCD.print("READING... HOLD STILL!");
+    //z_axis_down
+    for (size_t i = 0; i < n_samples_for_each_axis_orientation; i++) {
+        
+        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
+        z_axis_down_mean += raw_linear_acceleration[2];
+        sleep_ms(5);
+
+    };
+    z_axis_down_mean /= n_samples_for_each_axis_orientation;
+
+    this->LINEAR_ACCELERATION_BIAS_OFFSET[0] = (x_axis_up_mean + x_axis_down_mean) * 0.5;
+    this->LINEAR_ACCELERATION_BIAS_OFFSET[1] = (y_axis_up_mean + y_axis_down_mean) * 0.5;
+    this->LINEAR_ACCELERATION_BIAS_OFFSET[2] = (z_axis_up_mean + z_axis_down_mean) * 0.5;
+
+    LCD.print("accelerometer calibrated");
+
+};
+void MPU9250::MPU9250_I2C::calibrate(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD) {
 
     //we delcare these variables once outisde of the loops to evade having to allocate memory each loop iteration
     int16_t raw_temperature;
     std::array<int16_t, 3> raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field;
 
-    std::array<double, 3> scaled_linear_acceleration_sum = {0.0, 0.0, 0.0};
-    std::array<double, 3> scaled_angular_velocity_sum = {0.0, 0.0, 0.0};
-    std::array<double, 3> scaled_magnetic_field_sum = {0.0, 0.0, 0.0};
+    //we need the mean of the squared values inorder to use it later on in variance calculation
+    std::array<double, 3> linear_acceleration_mean_squared = {0.0, 0.0, 0.0};
+    std::array<double, 3> angular_velocity_mean_squared = {0.0, 0.0, 0.0};
+    std::array<double, 3> magnetic_field_mean_squared = {0.0, 0.0, 0.0};
 
-    std::array<double, 3> linear_acceleration_variance = {0.0, 0.0, 0.0};
-    std::array<double, 3> angular_velocity_variance = {0.0, 0.0, 0.0};
-    std::array<double, 3> magnetic_field_variance = {0.0, 0.0, 0.0};
+    std::array<double, 3> magnetic_field_min = {1e9, 1e9, 1e9};
+    std::array<double, 3> magnetic_field_max = {-1e9, -1e9, -1e9};
 
-    double scaled_linear_acceleration, scaled_angular_velocity, scaled_magnetic_field;
     //first pass to calculate bias mean
     for (size_t i = 0; i < n_samples; ++i) {
 
@@ -263,54 +348,61 @@ void mpu9250::mpu9250_i2c::calibrate(const size_t& n_samples) {
         for (size_t j = 0; j < 3; ++j) {
 
             //convert raw acceleration to m/s²
-            scaled_linear_acceleration = (raw_linear_acceleration[j] / this->LINEAR_ACCELERATION_SCALE) * mpu9250::GRAVITY;
-            scaled_linear_acceleration_sum[j] += scaled_linear_acceleration;
+            this->LINEAR_ACCELERATION_MEAN[j] += (double)raw_linear_acceleration[j];
+            linear_acceleration_mean_squared[j] += (double)raw_linear_acceleration[j] * (double)raw_linear_acceleration[j];
 
             //convert raw gyro to rad/s
-            scaled_angular_velocity = (raw_angular_velocity[j] / this->ANGULAR_VELOCITY_SCALE) * mpu9250::DEGREE_TO_RADIANS;
-            scaled_angular_velocity_sum[j] += scaled_angular_velocity;
+            this->ANGULAR_VELOCITY_MEAN[j] += (double)raw_angular_velocity[j];
+            angular_velocity_mean_squared[j] += (double)raw_angular_velocity[j] * (double)raw_angular_velocity[j];
 
-            scaled_magnetic_field = raw_magnetic_field[j] * ((this->magnetometer_ASA_calibration[j] - 128)/256.0 + 1.0) * mpu9250::MAGNETIC_FIELD_SCALE_4800s_RANGE;
-            scaled_magnetic_field_sum[j] += scaled_magnetic_field;
+            this->MAGNETIC_FIELD_MEAN[j] += (double)raw_magnetic_field[j];
+            magnetic_field_mean_squared[j] += (double)raw_magnetic_field[j] * (double)raw_magnetic_field[j];
+            magnetic_field_min[j] = std::min((double)raw_magnetic_field[j], magnetic_field_min[j]);
+            magnetic_field_max[j] = std::max((double)raw_magnetic_field[j], magnetic_field_max[j]);
 
         };
+        sleep_ms(5);
 
     };
+
     for(size_t i = 0; i < 3; ++i) {
 
-        this->LINEAR_ACCELERATION_MEAN[i] = scaled_linear_acceleration_sum[i] / n_samples;
-        this->ANGULAR_VELOCITY_MEAN[i] = scaled_angular_velocity_sum[i] / n_samples;
-        this->MAGNETIC_FIELD_MEAN[i] = scaled_magnetic_field_sum[i] / n_samples;
+        this->MAGNETIC_FIELD_HARD_IRON_OFFSET[i] = (magnetic_field_max[i] + magnetic_field_min[i]) * 0.5;
 
     };
 
-    //second pass to calculate variance (covariance diagonal)
-    for (size_t i = 0; i < n_samples; ++i) {
+    for(size_t i = 0; i < 3; ++i) {
 
-        this->read_raw_data(raw_angular_velocity, raw_linear_acceleration, raw_magnetic_field, raw_temperature);
-        for (size_t j = 0; j < 3; ++j) {
+        this->LINEAR_ACCELERATION_MEAN[i] /= n_samples;
+        linear_acceleration_mean_squared[i] /= n_samples;
 
-            scaled_linear_acceleration  = (raw_linear_acceleration[j] / this->LINEAR_ACCELERATION_SCALE) * mpu9250::GRAVITY;
-            scaled_angular_velocity = (raw_angular_velocity[j] / this->ANGULAR_VELOCITY_SCALE) * mpu9250::DEGREE_TO_RADIANS;
-            scaled_magnetic_field = raw_magnetic_field[j] * ((this->magnetometer_ASA_calibration[j] - 128)/256.0 + 1.0) * mpu9250::MAGNETIC_FIELD_SCALE_4800s_RANGE;
+        this->ANGULAR_VELOCITY_MEAN[i] /= n_samples;
+        angular_velocity_mean_squared[i] /= n_samples;
 
-            //use bias-removed value to compute variance
-            double linear_acceleration_difference = scaled_linear_acceleration - this->LINEAR_ACCELERATION_MEAN[j];
-            double angular_velocity_difference = scaled_angular_velocity - this->ANGULAR_VELOCITY_MEAN[j];
-            double magnetic_field_difference = scaled_magnetic_field - this->MAGNETIC_FIELD_MEAN[j];
-
-            linear_acceleration_variance[j] += linear_acceleration_difference * linear_acceleration_difference;
-            angular_velocity_variance[j] += angular_velocity_difference * angular_velocity_difference;
-            magnetic_field_variance[j] += magnetic_field_difference * magnetic_field_difference;
-
-        };
+        this->MAGNETIC_FIELD_MEAN[i] /= n_samples;
+        magnetic_field_mean_squared[i] /= n_samples;
 
     };
-    for (size_t i = 0; i < 3; ++i) {
 
-        this->LINEAR_ACCELERATION_VARIANCE[i] = linear_acceleration_variance[i] / (n_samples - 1);
-        this->ANGULAR_VELOCITY_VARIANCE[i] = angular_velocity_variance[i] / (n_samples - 1);
-        this->MAGNETIC_FIELD_VARIANCE[i] = magnetic_field_variance[i] / (n_samples - 1);
+    //second pass to calculate variance
+    double linear_acceleration_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(this->ACCELEROMETER_FULL_SCALE_RANGE);
+    double angular_velocity_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(this->GYROSCOPE_FULL_SCALE_RANGE);
+    double magnetic_field_scale = MPU9250::lookup_sensor_sensitivity_scale_factor(MPU9250::Sensors_Full_Scale_Ranges::MAGNETOMETER_4800uT);
+    double magnetic_field_sensitivity_adjustment;
+    for(size_t i = 0; i < 3; i++) {
+
+        this->LINEAR_ACCELERATION_VARIANCE[i] = linear_acceleration_mean_squared[i] - (this->LINEAR_ACCELERATION_MEAN[i] * this->LINEAR_ACCELERATION_MEAN[i]);
+        this->LINEAR_ACCELERATION_VARIANCE[i] = (this->LINEAR_ACCELERATION_VARIANCE[i] * n_samples) / (n_samples - 1);
+        this->LINEAR_ACCELERATION_VARIANCE[i] = (this->LINEAR_ACCELERATION_VARIANCE[i] / linear_acceleration_scale) * MPU9250::GRAVITY;
+
+        this->ANGULAR_VELOCITY_VARIANCE[i] = angular_velocity_mean_squared[i] - (this->ANGULAR_VELOCITY_MEAN[i] * this->ANGULAR_VELOCITY_MEAN[i]);
+        this->ANGULAR_VELOCITY_VARIANCE[i] = (this->ANGULAR_VELOCITY_VARIANCE[i] * n_samples) / (n_samples - 1);
+        this->ANGULAR_VELOCITY_VARIANCE[i] = (this->ANGULAR_VELOCITY_VARIANCE[i] / angular_velocity_scale) * MPU9250::DEGREE_TO_RADIANS;
+
+        this->MAGNETIC_FIELD_VARIANCE[i] = magnetic_field_mean_squared[i] - (this->MAGNETIC_FIELD_MEAN[i] * this->MAGNETIC_FIELD_MEAN[i]);
+        this->MAGNETIC_FIELD_VARIANCE[i] = (this->MAGNETIC_FIELD_VARIANCE[i] * n_samples) / (n_samples - 1);
+        magnetic_field_sensitivity_adjustment = ((this->magnetometer_ASA_calibration[i] - 128.0) * 0.5 / 128.0) + 1.0;
+        this->MAGNETIC_FIELD_VARIANCE[i] = this->MAGNETIC_FIELD_VARIANCE[i] * magnetic_field_sensitivity_adjustment * magnetic_field_scale;
 
     };
 
@@ -318,9 +410,11 @@ void mpu9250::mpu9250_i2c::calibrate(const size_t& n_samples) {
     this->ORIENTATION_VARIANCE[1] = 0.98 * this->ANGULAR_VELOCITY_VARIANCE[1] + 0.2 * this->LINEAR_ACCELERATION_VARIANCE[1];//pitch
     this->ORIENTATION_VARIANCE[2] = 0.9 * this->ANGULAR_VELOCITY_VARIANCE[2] + 0.1 * this->MAGNETIC_FIELD_VARIANCE[2];//yaw
 
+    this->calibrate_accelerometer(n_samples, button, LCD);
+
 };
 
-std::array<double, 4> mpu9250::mpu9250_i2c::euler_to_normalized_quaternion(const double& roll, const double& pitch, const double& yaw) {
+std::array<double, 4> MPU9250::MPU9250_I2C::euler_to_normalized_quaternion(const double& roll, const double& pitch, const double& yaw) {
 
     std::array<double, 4> quaternion;
 
@@ -348,14 +442,14 @@ std::array<double, 4> mpu9250::mpu9250_i2c::euler_to_normalized_quaternion(const
 
     for (size_t i = 0; i < 4; ++i) {
 
-        quaternion[i] = quaternion[i] / norm;
+        quaternion[i] /= norm;
 
     };
 
     return quaternion;
 
 };
-std::array<double, 4> mpu9250::mpu9250_i2c::get_orientation_from_complementary_filter(const std::array<double, 3>& processed_angular_velocity_data, const std::array<double, 3>& processed_linear_acceleration_data, const std::array<double, 3>& processed_magnetic_field_data, const double& delta_time) {
+std::array<double, 4> MPU9250::MPU9250_I2C::get_orientation_from_complementary_filter(const std::array<double, 3>& processed_angular_velocity_data, const std::array<double, 3>& processed_linear_acceleration_data, const std::array<double, 3>& processed_magnetic_field_data, const double& delta_time) {
 
     double pitch_acceleration, roll_acceleration;
 
@@ -385,34 +479,37 @@ std::array<double, 4> mpu9250::mpu9250_i2c::get_orientation_from_complementary_f
 
     this->yaw = std::atan2(-magnetic_field_y, magnetic_field_x);
     
-    if (this->yaw < 0.0) { this->yaw += 2.0 * mpu9250::PI; };
+    if (this->yaw < 0.0) { this->yaw += 2.0 * MPU9250::PI; };
 
     //create quaternion (no conversion needed, roll, pitch, yaw already in radians)
     return this->euler_to_normalized_quaternion(this->roll, this->pitch, this->yaw);
 
 };
 
-mpu9250::mpu9250_i2c::mpu9250_i2c(i2c_inst_t* i2c_port, const uint& GPIO_SDA_pin, const uint& GPIO_SDL_pin, const uint& baudrate, const double& gyroscope_range_sensitivity, const double& accelerometer_range_sensitivity, const uint8_t& filtering_strength, const size_t& n_calibration_samples) : 
+MPU9250::MPU9250_I2C::MPU9250_I2C(const I2C_Controller& i2c_controller, const Sensors_Full_Scale_Ranges& gyroscope_full_scale_range, const Sensors_Full_Scale_Ranges& accelerometer_full_scale_range, const uint8_t& filtering_strength) : 
 
-    i2c_controller(i2c_port, GPIO_SDA_pin, GPIO_SDL_pin, baudrate),
+    i2c_controller(i2c_controller),
+    ACCELEROMETER_FULL_SCALE_RANGE(accelerometer_full_scale_range),
+    GYROSCOPE_FULL_SCALE_RANGE(gyroscope_full_scale_range),
     pitch(0.0),
     roll(0.0),
     yaw(0.0),
     magnetometer_ASA_calibration({0.0, 0.0, 0.0}),
     ANGULAR_VELOCITY_MEAN({0.0, 0.0, 0.0}),
     LINEAR_ACCELERATION_MEAN({0.0, 0.0, 0.0}),
+    LINEAR_ACCELERATION_BIAS_OFFSET({0.0, 0.0, 0.0}),
     MAGNETIC_FIELD_MEAN({0.0, 0.0, 0.0}),
+    MAGNETIC_FIELD_HARD_IRON_OFFSET({0.0, 0.0, 0.0}),
     ANGULAR_VELOCITY_VARIANCE({0.0, 0.0, 0.0}),
     LINEAR_ACCELERATION_VARIANCE({0.0, 0.0, 0.0}),
     MAGNETIC_FIELD_VARIANCE({0.0, 0.0, 0.0}),
     ORIENTATION_VARIANCE({0.0, 0.0, 0.0}) {
 
     this->reset();
-    this->set_gyroscope_range_sensitivity(gyroscope_range_sensitivity);
-    this->set_accelerometer_range_sensitivity(accelerometer_range_sensitivity);
+    this->set_gyroscope_range(gyroscope_full_scale_range);
+    this->set_accelerometer_range(accelerometer_full_scale_range);
     this->set_DLPF_CFG(filtering_strength);
     
-    sleep_ms(1000);//1 seconds wait to warm up so we can calibrate;
-    this->calibrate(n_calibration_samples);
+    sleep_ms(1000);//1 seconds wait to warm up
 
 };

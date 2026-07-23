@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-#include "hardware_i2c_utility/hardware_i2c_utility.h"
+#include "i2c_controller/i2c_controller.h"
 
 #include <geometry_msgs/msg/vector3.h>
 #include <geometry_msgs/msg/quaternion.h>
@@ -39,7 +39,7 @@ namespace mpu6050 {
     class mpu6050_i2c {
 
         private:
-        hardware_i2c_utility::i2c_Controller i2c_controller;
+        I2C_Controller i2c_controller;
         static constexpr uint8_t device_address = 0x68;
 
         private:

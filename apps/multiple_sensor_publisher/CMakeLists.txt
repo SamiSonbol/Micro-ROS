@@ -65,10 +65,12 @@ target_link_libraries(${PROJECT_NAME}
 add_subdirectory("${LIBRARIES_PATH}/micro_ros_utility" "${DEPENDENCY_BUILDS_DIRECTORY}/micro_ros_utility")
 
 #hardware_i2c_utility (responsible for providing easier functions and variables that are basically wrappers for hardware_i2c built in pico-sdk library)
-add_subdirectory("${LIBRARIES_PATH}/hardware_i2c_utility" "${DEPENDENCY_BUILDS_DIRECTORY}/hardware_i2c_utility")
+#add_subdirectory("${LIBRARIES_PATH}/hardware_i2c_utility" "${DEPENDENCY_BUILDS_DIRECTORY}/hardware_i2c_utility")
 
 #hardware_uart_utility (responsible for providing easier functions and variables that are basically wrappers for hardware_uart built in pico-sdk library)
-add_subdirectory("${LIBRARIES_PATH}/hardware_uart_utility" "${DEPENDENCY_BUILDS_DIRECTORY}/hardware_uart_utility")
+#add_subdirectory("${LIBRARIES_PATH}/hardware_uart_utility" "${DEPENDENCY_BUILDS_DIRECTORY}/hardware_uart_utility")
+
+add_subdirectory("${LIBRARIES_PATH}/serial_communication" "${DEPENDENCY_BUILDS_DIRECTORY}/serial_communication")
 
 #wifi_chip_controller library, responsible to control the wifi chip and its LED
 add_subdirectory("${LIBRARIES_PATH}/wifi_chip_controller" "${DEPENDENCY_BUILDS_DIRECTORY}/wifi_chip_controller")
@@ -82,12 +84,21 @@ add_subdirectory("${LIBRARIES_PATH}/mpu9250_i2c" "${DEPENDENCY_BUILDS_DIRECTORY}
 #ublox_neo_m8n_uart library, used to initialize and be able to use the Ublox-NEO-M8N gnss module and read its readings through uart connection
 add_subdirectory("${LIBRARIES_PATH}/ublox_neo_m8n_uart" "${DEPENDENCY_BUILDS_DIRECTORY}/ublox_neo_m8n_uart")
 
+#button library, used to easily create and read if a simple tactile button is being pressed or not
+add_subdirectory("${LIBRARIES_PATH}/button" "${DEPENDENCY_BUILDS_DIRECTORY}/button")
+
+#math library, used to solve our linear algebra
+add_subdirectory("${LIBRARIES_PATH}/math" "${DEPENDENCY_BUILDS_DIRECTORY}/math")
+
 #linking the needed created libraries
 target_link_libraries(${PROJECT_NAME}
+    math
+    button
     ublox_neo_m8n_uart
     mpu9250_i2c
     lcd1602_i2c
     wifi_chip_controller
+    serial_communication
     micro_ros_utility
 )
 #==============================================================================

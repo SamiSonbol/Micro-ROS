@@ -24,14 +24,17 @@
 
 #include "micro_ros_utility/micro_ros_utility.h"
 #include "wifi_chip_controller/wifi_chip_controller.h"
+#include "i2c_controller/i2c_controller.h"
 #include "lcd1602_i2c/lcd1602_i2c.h"
 #include "mpu9250_i2c/mpu9250_i2c.h"
 #include "ublox_neo_m8n_uart/ublox_neo_m8n_uart.h"
+#include "button/button.h"
+#include "math/math.h"
 
 std::shared_ptr<micro_ros_utility::Micro_ROS_Controller> enviroment_controller;
 std::shared_ptr<lcd1602_i2c> LCD;
 
-std::shared_ptr<mpu9250::mpu9250_i2c> IMU;
+std::shared_ptr<MPU9250::MPU9250_I2C> IMU;
 sensor_msgs__msg__Imu imu_message;
 sensor_msgs__msg__MagneticField imu_magnetometer_message;
 std::shared_ptr<micro_ros_utility::Publisher> imu_publisher;
@@ -44,11 +47,11 @@ void imu_callback(rcl_timer_t* timer, int64_t last_call_time_ns) {
     double temperature;
     std::array<double, 3> angular_velocity, linear_acceleration, magnetic_field;
     IMU->read_and_process_data(angular_velocity, linear_acceleration, magnetic_field, temperature);
-    std::array<double, 4> orientation = IMU->get_orientation_from_complementary_filter(angular_velocity, linear_acceleration, magnetic_field, delta_time);
+    //std::array<double, 4> orientation = IMU->get_orientation_from_complementary_filter(angular_velocity, linear_acceleration, magnetic_field, delta_time);
 
     micro_ros_utility::assign_array_to_vector(angular_velocity, imu_message.angular_velocity);
     micro_ros_utility::assign_array_to_vector(linear_acceleration, imu_message.linear_acceleration);
-    micro_ros_utility::assign_array_to_quaternion_wxyz(orientation, imu_message.orientation);
+    //micro_ros_utility::assign_array_to_quaternion_wxyz(orientation, imu_message.orientation);
     micro_ros_utility::assign_array_to_vector(magnetic_field, imu_magnetometer_message.magnetic_field);
 
     imu_message.header.stamp.sec = current_time.sec;
@@ -148,10 +151,11 @@ int main() {
     bool micro_ros_initialized = false;
     uint32_t delay_ms = 1000;
     uint8_t callback_delay_ms = 100;
-    size_t executor_size = 3;
+    size_t executor_size = 2;
 
     stdio_init_all();
-    LCD = std::make_shared<lcd1602_i2c>(i2c0, 16, 17, 400 * 1000);
+    I2C_Controller I2C_controller_one(i2c0, 16, 17, 400 * 1000);
+    LCD = std::make_shared<lcd1602_i2c>(I2C_controller_one);
     LCD->print_with_delay("booted Pico W successfully :)", delay_ms);
     LCD->print_with_delay("launched odom_imu_publisher!", delay_ms);
 
@@ -160,21 +164,25 @@ int main() {
     LCD->print(wifi_controller.initialize_driver(CYW43_COUNTRY_GERMANY));
     wifi_controller.initialize_on_chip_LED_blinking_behaviour(callback_delay_ms);
     wifi_controller.power_on_chip_LED(true);
-    LCD->print_with_delay(wifi_controller.connect_to_wifi("wifi_name", "wifi_password", 30000, true), delay_ms);
+    LCD->print_with_delay(wifi_controller.connect_to_wifi("wifiName", "wifiPass", 30000, true), delay_ms);
     //====================================================================================================================================================================
 
     //initialize_serial_transport(); //for usb transport
-    initialize_udp_transport(8888, "XXX.XXX.X.XX"); //for wifi transport
+    initialize_udp_transport(8888, "XXX.XXX.X.X"); //for wifi transport
 
     //IMU INTIALIZATION=======================================================================================================================
+    
+    Button::Button_On_Low_Signal button(13);
+    I2C_Controller I2C_controller_two(i2c1, 14, 15, MPU9250::MPU9250_I2C::fast_mode_baudrate);
+    IMU = std::make_shared<MPU9250::MPU9250_I2C>(I2C_controller_two, MPU9250::Sensors_Full_Scale_Ranges::GYROSCOPE_500s, MPU9250::Sensors_Full_Scale_Ranges::ACCELEROMETER_2g, 6);
     LCD->print("calibrating IMU...");
-    IMU = std::make_shared<mpu9250::mpu9250_i2c>(i2c1, 14, 15, 100 * 1000, mpu9250::ANGULAR_VELOCITY_SCALE_250s_RANGE, mpu9250::LINEAR_ACCELERATION_SCALE_2g_RANGE, 6, 20000);
+    IMU->calibrate(6000, button, *LCD);
     LCD->print_with_delay("IMU calibrated!", delay_ms);
     //====================================================================================================================================================================
 
     //GPS INITIALIZATION=======================================================================================================================
-    GNSS = std::make_shared<ublox_neo_m8n_uart>(uart0, 12, 13, 9600);
-    LCD->print_with_delay("GNSS initialized!", delay_ms);
+    //GNSS = std::make_shared<ublox_neo_m8n_uart>(uart0, 12, 13, 9600);
+    //LCD->print_with_delay("GNSS initialized!", delay_ms);
     //====================================================================================================================================================================
     
     LCD->print("running...");
@@ -210,13 +218,13 @@ int main() {
             //====================================================================================================================================================================
             
             //GPS PUBLISHER INITIALIZATION======================================================================================================
-            gnss_publisher = std::make_shared<micro_ros_utility::Publisher>(node, ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, NavSatFix), "gnss/data");
-            rcl_timer_t gnss_timer;
-            enviroment_controller->add_timer(gnss_timer, gnss_callback, callback_delay_ms);
-            std::array<double, 9> gnss_covariance_matrix;
-            GNSS->get_position_covariance_matrix(gnss_covariance_matrix.data());
-            micro_ros_utility::messages::initialize_gps_message(gnss_message, gnss_covariance_matrix, "base_link", enviroment_controller->get_current_time());
-            LCD->print_with_delay("GNSS publisher initialized!", delay_ms);
+            // gnss_publisher = std::make_shared<micro_ros_utility::Publisher>(node, ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, NavSatFix), "gnss/data");
+            // rcl_timer_t gnss_timer;
+            // enviroment_controller->add_timer(gnss_timer, gnss_callback, callback_delay_ms);
+            // std::array<double, 9> gnss_covariance_matrix;
+            // GNSS->get_position_covariance_matrix(gnss_covariance_matrix.data());
+            // micro_ros_utility::messages::initialize_gps_message(gnss_message, gnss_covariance_matrix, "base_link", enviroment_controller->get_current_time());
+            // LCD->print_with_delay("GNSS publisher initialized!", delay_ms);
             //====================================================================================================================================================================
             
             micro_ros_initialized = true;
@@ -229,7 +237,7 @@ int main() {
         }
         else {//if agent isnt connected, call whatever local functions
 
-            gnss_print_to_lcd();
+            //gnss_print_to_lcd();
             
         };
         
