@@ -1,0 +1,14 @@
+{
+	"backtraceGraph" : 
+	{
+		"commands" : [],
+		"files" : [],
+		"nodes" : []
+	},
+	"installers" : [],
+	"paths" : 
+	{
+		"build" : "pico-sdk/src/rp2_common/hardware_boot_lock",
+		"source" : "/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico-sdk/src/rp2_common/hardware_boot_lock"
+	}
+}

@@ -183,10 +183,10 @@ namespace MPU9250 {
 
         private:
         void read_raw_data(std::array<int16_t, 3>& angular_velocity_buffer, std::array<int16_t, 3>& linear_acceleration_buffer, std::array<int16_t, 3>& magnetic_field_buffer, int16_t& temperature_buffer);
-        void calibrate_accelerometer(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD);
+        void calibrate_accelerometer(const size_t& n_samples, const Button::Button_Base& button, const LCD1602::LCD1602_I2C& LCD);
 
         public:
-        void calibrate(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD);
+        void calibrate(const size_t& n_samples, const Button::Button_Base& button, const LCD1602::LCD1602_I2C& LCD);
         void read_and_process_data(std::array<double, 3>& angular_velocity_buffer, std::array<double, 3>& linear_acceleration_buffer, std::array<double, 3>& magnetic_field_buffer, double& temperature_buffer);
 
         private:

@@ -30,8 +30,11 @@ class UART_Controller {
     void read_blocking(uint8_t* buffer_to_store_read_data, const size_t& n_bytes_to_read);
     bool read_byte_non_blocking(uint8_t& variable_to_store_byte);
 
-    uint8_t calculate_checksum(const uint8_t* buffer_containing_recieved_data, const size_t& buffer_size);
-    bool validate_checksum(const uint8_t* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size);
+    uint8_t calculate_checksum(uint8_t* buffer_containing_recieved_data, const size_t& buffer_size, const size_t& starting_index);
+    bool validate_checksum(uint8_t* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size, const size_t& starting_index);
+
+    uint8_t calculate_checksum(char* buffer_containing_recieved_data, const size_t& buffer_size, const size_t& starting_index);
+    bool validate_checksum(char* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size, const size_t& starting_index);
 
     uint8_t get_GPIO_Tx_pin() const;
     uint8_t get_GPIO_Rx_pin() const;

@@ -1,26 +1,5 @@
 #include "ublox_neo_m8n_uart/ublox_neo_m8n_uart.h"
 
-bool ublox_neo_m8n_uart::validate_nmea_checksum(const char* sentence) {
-
-    //find the asterisk
-    const char* asterisk = strrchr(sentence, '*');
-    if (!asterisk || strlen(asterisk) < 3) { return false; };
-
-    //compute XOR of all chars between '$' and '*' (exclusive)
-    uint8_t cs = 0;
-    for (const char* p = sentence + 1; p < asterisk; ++p) {
-
-        cs ^= *p;
-
-    };
-
-    //parse the two hex digits after '*'
-    unsigned int sent_cs;
-    if (sscanf(asterisk + 1, "%2X", &sent_cs) != 1) { return false; };
-
-    return cs == sent_cs;
-
-};
 double ublox_neo_m8n_uart::convert_to_decimal_degrees(const char* raw_coordinates, const char* direction) {
 
     if (!raw_coordinates || !*raw_coordinates) { return 0.0; };
@@ -55,27 +34,22 @@ double ublox_neo_m8n_uart::convert_to_decimal_degrees(const char* raw_coordinate
 
 };
 
-void ublox_neo_m8n_uart::parse_if_GNGGA(const char* line) {
+void ublox_neo_m8n_uart::parse_GNGGA(char* line) {
 
     //the GNGGA sentence is as follows: $GNGGA,<1>UTC Time,<2>Lat,<3>N/S,<4>Lon,<5>E/W,<6>Fix Quality,<7>Satellites,<8>HDOP,<9>Altitude,...
-    if (strncmp(line, "$GNGGA", 6) != 0) return;
-
-    char buffer[128];
-    strncpy(buffer, line, sizeof(buffer));
-    buffer[sizeof(buffer) - 1] = '\0';//null-terminate for safety
 
     char time[16] = {};
     char latitude_buffer[16] = {};
-    char latitude_direction = 'N'; 
+    char latitude_direction = 'N'; //can be north or south, we initialize with any of both values
     char longitude_buffer[16] = {};
-    char longitude_direction = 'E';
+    char longitude_direction = 'E'; //can be west or east, we initialize with any of both values
     int parsed_fix_quality = 0;//returns how good the fix is
     int parsed_n_satellites = 0;
     double HDOP_value = 0.0;
     double parsed_altitude = 0.0;
 
     uint8_t field_index = 0;
-    char* token = strtok(buffer, ",");
+    char* token = strtok(line, ",");
 
     while (token != nullptr) {
 
@@ -94,7 +68,7 @@ void ublox_neo_m8n_uart::parse_if_GNGGA(const char* line) {
         };
 
         token = strtok(nullptr, ",");
-        ++field_index;
+        field_index++;
 
     };
 
@@ -114,15 +88,9 @@ void ublox_neo_m8n_uart::parse_if_GNGGA(const char* line) {
     };
 
 };
-void ublox_neo_m8n_uart::parse_if_GNGSA(const char* line) {
+void ublox_neo_m8n_uart::parse_GNGSA(char* line) {
 
     //the GNGSA sentence is as follows: $GNGSA,<1>Mode1,<2>Mode2,<3-14>Sat PRNs,...,<15>PDOP,<16>HDOP,<17>VDOP
-
-    if (strncmp(line, "$GNGSA", 6) != 0) return;
-
-    char buffer[128];
-    strncpy(buffer, line, sizeof(buffer));
-    buffer[sizeof(buffer) - 1] = '\0'; //null-terminate for safety
 
     char operation_mode = 'M'; //default to Manual. M = Manual, A = Auto
     int fix_mode = 0; //1 = no fix, 2 = 2D, 3 = 3D
@@ -134,7 +102,7 @@ void ublox_neo_m8n_uart::parse_if_GNGSA(const char* line) {
     uint8_t field_index = 0;
     uint8_t prn_index = 0;
 
-    char* token = strtok(buffer, ",");
+    char* token = strtok(line, ",");
 
     while (token != nullptr) {
 
@@ -187,15 +155,9 @@ void ublox_neo_m8n_uart::parse_if_GNGSA(const char* line) {
     };
 
 };
-void ublox_neo_m8n_uart::parse_if_GNGSV(const char* line) {
+void ublox_neo_m8n_uart::parse_GNGSV(char* line) {
 
     //the GNGSV sentence is as follows: $GNGSV,<1>Total Messages>,<2>Message #>,<3>Satellites in View>,<4-7>PRN, Elevation, Azimuth, SNR,...
-
-    if (strncmp(line, "$GNGSV", 6) != 0) return;
-
-    char copy[128];
-    strncpy(copy, line, sizeof(copy));
-    copy[sizeof(copy) - 1] = 0;
 
     char *token;
     uint8_t field = 0;
@@ -204,7 +166,7 @@ void ublox_neo_m8n_uart::parse_if_GNGSV(const char* line) {
     int total_messages = 0, message_number = 0, satellites_in_view = 0;
     int PRNs[4], elevations[4], azimuths[4], SNRs[4];
 
-    token = strtok(copy, ",");
+    token = strtok(line, ",");
     while (token != NULL) {
         
         switch (field) {
@@ -241,15 +203,9 @@ void ublox_neo_m8n_uart::parse_if_GNGSV(const char* line) {
     };
 
 };
-void ublox_neo_m8n_uart::parse_if_GNRMC(const char* line)  {
+void ublox_neo_m8n_uart::parse_GNRMC(char* line)  {
 
     //the GNRMC sentence is as follows: $GNRMC,<1>Time>,<2>Status>,<3>Lat>,<4>N/S>,<5>Lon>,<6>E/W>,<7>Speed>,<8>Track>,<9>Date>,...
-
-    if (strncmp(line, "$GNRMC", 6) != 0) return;
-
-    char copy[128];
-    strncpy(copy, line, sizeof(copy));
-    copy[sizeof(copy)-1] = 0;
 
     char time[16] = {};
     char parsed_status = 'V';//returns if fix state is valid or not V = invalid, A = Valid
@@ -262,7 +218,7 @@ void ublox_neo_m8n_uart::parse_if_GNRMC(const char* line)  {
     char date_as_ddmmyy[16] = {};
 
     uint8_t field = 0;
-    char* token = strtok(copy, ",");
+    char* token = strtok(line, ",");
     while (token) {
 
         switch (field) {
@@ -313,17 +269,10 @@ void ublox_neo_m8n_uart::parse_if_GNRMC(const char* line)  {
     };
 
 };
-void ublox_neo_m8n_uart::parse_if_GNVTG(const char* line) {
+void ublox_neo_m8n_uart::parse_GNVTG(char* line) {
 
     //the GNVTG sentence is as follows: $GNVTG,<1>True Track>,T,<2>Magnetic Track>,M,<3>Speed in knots>,N,<4>Speed in km/h>,K
 
-    if (strncmp(line, "$GNVTG", 6) != 0) { return; };
-
-    char buffer[128];
-    strncpy(buffer, line, sizeof(buffer));
-    buffer[sizeof(buffer) - 1] = '\0';//null-terminate for safety
-
-    char* token = strtok(buffer, ",");
     uint8_t field_index = 0;
 
     double parsed_true_track = 0.0;
@@ -331,6 +280,7 @@ void ublox_neo_m8n_uart::parse_if_GNVTG(const char* line) {
     double speed_in_knots = 0.0;
     double parsed_speed_in_Km_per_h = 0.0;
 
+    char* token = strtok(line, ",");
     while (token != nullptr) {
 
         switch (field_index) {
@@ -353,14 +303,14 @@ void ublox_neo_m8n_uart::parse_if_GNVTG(const char* line) {
     this->speed_in_Km_per_h = parsed_speed_in_Km_per_h;
 
 };
-void ublox_neo_m8n_uart::parse_NMEA(const char* line) {
+void ublox_neo_m8n_uart::parse_NMEA(char* line) {
 
-    this->parse_if_GNGSA(line);
-    this->parse_if_GNGSV(line);
-    this->parse_if_GNVTG(line);
-    this->parse_if_GNRMC(line);
-    this->parse_if_GNGGA(line);//GNGGA has to be after GNRMC since both set the fix_qualit, long, lat, alt  but GNGGA is more precise than its counterpart, so we keep it at the edn to override into more precise values
-
+    if (strncmp(line, "$GNGGA", 6) == 0) { this->parse_GNGGA(line); }
+    else if (strncmp(line, "$GNGSA", 6) == 0) { this->parse_GNGSA(line); }
+    else if (strncmp(line, "$GNGSV", 6) == 0) { this->parse_GNGSV(line); }
+    else if (strncmp(line, "$GNRMC", 6) == 0) { this->parse_GNRMC(line); }
+    else if (strncmp(line, "$GNVTG", 6) == 0) { this->parse_GNVTG(line); };
+    
 };
 
 bool ublox_neo_m8n_uart::check_for_fix_availability() {
@@ -416,48 +366,78 @@ std::tm ublox_neo_m8n_uart::get_timestamp_as_UTC() {
 
 void ublox_neo_m8n_uart::read_data() {
 
-    unsigned char byte;//unsigned char is same size as uint8_t which read_byte_non_blocking needs as parameter type
-    while (this->uart_controller.read_byte_non_blocking(byte)) {
+    uint8_t byte = 0;
+    size_t buffer_index = 0;
+    absolute_time_t timeout_time_stamp = make_timeout_time_ms(1000); //returns a timestamp(in us) which is the current time(in us) plus timeout time(in ms) which is the parameter
+    while (true) {
+        
+        /*
+        every second (or someother timeframe depending on the baudrate) we recieve multiple NMEA sentences of unknown size but around max 85 bytes each
+        we keep adding said sentences in bytes until our timeout (which should be the same as our refresh rate from the baudrate) has been reached
+        we keep adding we hit our timeout or buffer limit.
+        */
 
-        if (byte == '$') {
+        //return without doing anything since we timed out. There are no compare or arithmatic operators for absolute_time_t variables thus we have to use their own functions to find the difference and transfrom the result into a comparable integer value
+        if(absolute_time_diff_us(get_absolute_time(), timeout_time_stamp) <= 0) { printf("GNSS TIMED OUT\n"); break; }; 
 
-            //start of a new sentence => reset buffer
-            this->buffer_index = 0;
-            this->buffer[this->buffer_index++] = byte;
+        //add bytes only if available
+        if(this->uart_controller.read_byte_non_blocking(byte)) {
 
-        } else if (byte == '\n') {
+            //break loop if buffer is full
+            if (buffer_index >= sizeof(this->buffer) - 1) {
 
-            //end of sentence => terminate and parse
-            this->buffer[this->buffer_index] = '\0';
-            if(strncmp(this->buffer, "$GN", 3) == 0) {
-                
-                printf("%s", this->buffer);
-                if (this->validate_nmea_checksum(this->buffer)) {//filtering messages so we only parse and use GNXXX messages
-                
-                    //printf("NMEA checksum validation SUCCESS!\n");
-                    this->parse_NMEA(this->buffer); 
-                    //printf("%s\n", this->buffer);
-            
-                } else {
-
-                    //printf("WARNING: NMEA checksum validation FAILED!\n");
-
-                };
+                printf("GNSS buffer limit reached!\n");
+                break;
                 
             };
+
+            this->buffer[buffer_index++] = byte;
+
+        } else { 
             
-            this->buffer_index = 0;
-
-        } else if (byte != '\r') {
-
-            //regular byte => store if space remains
-            if (this->buffer_index < sizeof(this->buffer) - 1) {
-
-                this->buffer[this->buffer_index++] = byte;
-
-            };
-
+            sleep_ms(1); 
+        
         };
+        
+    };
+
+    if (buffer_index < 5) { printf("GNSS BUFFER IS TOO SMALL\n"); return; };
+    this->buffer[buffer_index] = '\0';
+    printf("buffer: %s\n", this->buffer);
+
+    size_t sentence_index = 0;
+    char* token = strtok(this->buffer, "\n");
+    while (token != nullptr) {
+
+        sentence_index = strlen(token) - 1;
+        if (sentence_index < 5) { token = strtok(nullptr, "\n"); continue; }; //skip sentence parsing if too small
+        
+        /*
+        we have to extract the checksum from our sentence and validate it to make sure the sentence is not corrupt.
+        the checksum is just a hexadecimal number that is at the end of the NMEA sentence.
+        the NMEA sentence at the end looks like: * hex_digit_1 hex_digit_2 \r \n
+        and our index is at the \r character => thus we need to go back 2 steps to extract the hex number
+        afterwards we terminate the string on the astrisk character so the (* hex_digit_1 hex_digit_2 \r \n) part of our buffer doesnt go into the parsing
+        */
+        char first_hex_digit = token[sentence_index - 2];
+        char second_hex_digit = token[sentence_index - 1];
+        uint8_t recieved_checksum = serial_communication_utility::hex_number_as_char_to_uint8(first_hex_digit, second_hex_digit);
+        sentence_index -= 3;
+        token[sentence_index] = '\0'; 
+
+        //the checksum shouldnt include the first character '$' of the sentence thus we exclude it from the calculation by starting from index 1 instead of 0
+        if (this->uart_controller.validate_checksum(token, recieved_checksum, sentence_index, 1)) {
+            
+            printf("NMEA checksum validation SUCCESS!\n");
+            this->parse_NMEA(token);
+            
+        } else {
+
+            printf("CHECKSUM VALIDATION FAILED!\n"); 
+
+        }; 
+
+        token = strtok(nullptr, "\n");
 
     };
 
@@ -482,7 +462,6 @@ void ublox_neo_m8n_uart::get_position_covariance_matrix(double flattened_matrix[
 ublox_neo_m8n_uart::ublox_neo_m8n_uart(uart_inst_t* uart_port, const uint& GPIO_Tx_pin, const uint& GPIO_Rx_pin, const uint& baudrate) :
 
    uart_controller(uart_port, GPIO_Tx_pin, GPIO_Rx_pin, baudrate),
-   buffer_index(0),
    fix_quality(0),
    longitude(0.0),
    latitude(0.0),
@@ -491,5 +470,16 @@ ublox_neo_m8n_uart::ublox_neo_m8n_uart(uart_inst_t* uart_port, const uint& GPIO_
    HDOP(0.0),
    VDOP(0.0),
    PDOP(0.0) {
+
+    //we give the module some time to initialize
+    sleep_ms(5000);
+
+    //the first couple of reads ae always garbage so we read them out fom the uart before we start doing anything
+    uint8_t byte = 0;
+    for (size_t i = 0; i < 256; i++) {
+
+        this->uart_controller.read_byte_non_blocking(byte);
+
+    };
 
 };

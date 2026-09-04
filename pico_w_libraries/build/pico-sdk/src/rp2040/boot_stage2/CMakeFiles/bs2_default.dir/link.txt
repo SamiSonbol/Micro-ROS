@@ -1,0 +1,1 @@
+/usr/bin/cc -g --specs=nosys.specs -nostartfiles -Wl,--script=/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico-sdk/src/rp2040/boot_stage2/boot_stage2.ld -Wl,-Map=/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/build/bin/bs2_default.elf.map CMakeFiles/bs2_default.dir/compile_time_choice.S.o -o ../../../../bin/bs2_default.elf 

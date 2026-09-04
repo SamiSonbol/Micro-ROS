@@ -30,6 +30,19 @@ int16_t serial_communication_utility::combine_2_bytes(const uint8_t& MSB_byte, c
 
 };
 
+uint8_t serial_communication_utility::hex_digit_as_char_to_uint8(const char& hex_digit) {
+
+    if (hex_digit >= '0' && hex_digit <= '9') return hex_digit - '0';
+    if (hex_digit >= 'A' && hex_digit <= 'F') return hex_digit - 'A' + 10;
+    if (hex_digit >= 'a' && hex_digit <= 'f') return hex_digit - 'a' + 10;
+    return 0;
+
+};
+uint8_t serial_communication_utility::hex_number_as_char_to_uint8(const char& first_hex_digit, const char& second_hex_digit) {
+
+    return (hex_digit_as_char_to_uint8(first_hex_digit) << 4) | hex_digit_as_char_to_uint8(second_hex_digit);
+};
+
 void serial_communication_utility::boot_delay(const size_t& n_loops, const uint32_t& delay_ms) {
 
     for(size_t i = 0; i < n_loops; i++) {

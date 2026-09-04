@@ -224,7 +224,7 @@ void MPU9250::MPU9250_I2C::read_and_process_data(std::array<double, 3>& angular_
     processed_temperature_buffer = (raw_temperature / 340.0) + 36.53;
     
 };
-void MPU9250::MPU9250_I2C::calibrate_accelerometer(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD) {
+void MPU9250::MPU9250_I2C::calibrate_accelerometer(const size_t& n_samples, const Button::Button_Base& button, const LCD1602::LCD1602_I2C& LCD) {
 
     //the average of all sampled values on each axis with orientation up or down
     double x_axis_up_mean = 0.0;
@@ -327,7 +327,7 @@ void MPU9250::MPU9250_I2C::calibrate_accelerometer(const size_t& n_samples, cons
     LCD.print("accelerometer calibrated");
 
 };
-void MPU9250::MPU9250_I2C::calibrate(const size_t& n_samples, const Button::Button_Base& button, const lcd1602_i2c& LCD) {
+void MPU9250::MPU9250_I2C::calibrate(const size_t& n_samples, const Button::Button_Base& button, const LCD1602::LCD1602_I2C& LCD) {
 
     //we delcare these variables once outisde of the loops to evade having to allocate memory each loop iteration
     int16_t raw_temperature;

@@ -49,12 +49,19 @@ std::string wifi_chip_controller::get_ip_address() {
 
 };
 
-void wifi_chip_controller::power_on_chip_LED(bool power_state) {
+void wifi_chip_controller::turn_LED_on() {
 
-    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, power_state);
-    this->led_state = power_state;
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, true);
+    this->led_state = true;
   
 };
+void wifi_chip_controller::turn_LED_off() {
+
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, false);
+    this->led_state = false;
+  
+};
+
 void wifi_chip_controller::initialize_on_chip_LED_blinking_behaviour(const uint32_t& delay_ms) {
 
     this->delay_ms = delay_ms;
@@ -67,7 +74,7 @@ void wifi_chip_controller::blink_on_chip_LED() {
     if ((now - this->last_toggle_time) >= this->delay_ms) {
 
         this->led_state = !this->led_state;
-        power_on_chip_LED(this->led_state);
+        cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, this->led_state);
         this->last_toggle_time = now;
         
     };
@@ -79,10 +86,13 @@ void wifi_chip_controller::shutdown() {
     cyw43_arch_deinit();
 
 };
-wifi_chip_controller::wifi_chip_controller() :
+wifi_chip_controller::wifi_chip_controller(const bool& power_LED_on = true, const uint32_t& CYW43_COUNTRY = CYW43_COUNTRY_WORLDWIDE) :
 
-    led_state(false),
+    led_state(power_LED_on),
     last_toggle_time(0),
     delay_ms(0) {
+
+    this->initialize_driver(CYW43_COUNTRY);
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, power_LED_on);
 
 };

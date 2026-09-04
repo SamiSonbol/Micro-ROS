@@ -17,6 +17,9 @@ namespace serial_communication_utility {
     
     int16_t combine_2_bytes(const uint8_t& MSB_byte, const uint8_t& LSB_byte);
 
+    uint8_t hex_digit_as_char_to_uint8(const char& hex_digit);
+    uint8_t hex_number_as_char_to_uint8(const char& first_hex_digit, const char& second_hex_digit);
+
     void boot_delay(const size_t& n_loops, const uint32_t& delay_ms);
 
     //changed the function name and type by Kaher_El_Nisa2

@@ -32,7 +32,7 @@
 #include "math/math.h"
 
 std::shared_ptr<micro_ros_utility::Micro_ROS_Controller> enviroment_controller;
-std::shared_ptr<lcd1602_i2c> LCD;
+std::shared_ptr<LCD1602::LCD1602_I2C> LCD;
 
 std::shared_ptr<MPU9250::MPU9250_I2C> IMU;
 sensor_msgs__msg__Imu imu_message;
@@ -86,6 +86,8 @@ void gnss_print_to_lcd() {
     char output[17];
     GNSS->read_data();
 
+    //we create the printing sentence by appending the gnss values to our fixed sized char array.
+    //we cannot simply use a string since the gnss values are floats with 16 digits and we just want to print the first few digits
     if(GNSS->check_for_fix_availability()) {//if fix is available, print current values
 
         snprintf(output, sizeof(output), "Lat %3f", GNSS->get_latitude());
@@ -155,23 +157,20 @@ int main() {
 
     stdio_init_all();
     I2C_Controller I2C_controller_one(i2c0, 16, 17, 400 * 1000);
-    LCD = std::make_shared<lcd1602_i2c>(I2C_controller_one);
+    LCD = std::make_shared<LCD1602::LCD1602_I2C>(I2C_controller_one);
     LCD->print_with_delay("booted Pico W successfully :)", delay_ms);
     LCD->print_with_delay("launched odom_imu_publisher!", delay_ms);
 
     //WIFI CHIP INITIALIZATION=======================================================================================================================
-    wifi_chip_controller wifi_controller;
-    LCD->print(wifi_controller.initialize_driver(CYW43_COUNTRY_GERMANY));
-    wifi_controller.initialize_on_chip_LED_blinking_behaviour(callback_delay_ms);
-    wifi_controller.power_on_chip_LED(true);
-    LCD->print_with_delay(wifi_controller.connect_to_wifi("wifiName", "wifiPass", 30000, true), delay_ms);
+    // wifi_chip_controller wifi_controller(true, CYW43_COUNTRY_WORLDWIDE);
+    //wifi_controller.initialize_on_chip_LED_blinking_behaviour(callback_delay_ms);
+    // LCD->print_with_delay(wifi_controller.connect_to_wifi("X", "X", 30000, true), delay_ms);
     //====================================================================================================================================================================
 
-    //initialize_serial_transport(); //for usb transport
-    initialize_udp_transport(8888, "XXX.XXX.X.X"); //for wifi transport
+    initialize_serial_transport(); //for usb transport
+    //initialize_udp_transport(8888, "XXX.XXX.X.XXX"); //for wifi transport
 
     //IMU INTIALIZATION=======================================================================================================================
-    
     Button::Button_On_Low_Signal button(13);
     I2C_Controller I2C_controller_two(i2c1, 14, 15, MPU9250::MPU9250_I2C::fast_mode_baudrate);
     IMU = std::make_shared<MPU9250::MPU9250_I2C>(I2C_controller_two, MPU9250::Sensors_Full_Scale_Ranges::GYROSCOPE_500s, MPU9250::Sensors_Full_Scale_Ranges::ACCELEROMETER_2g, 6);
@@ -181,14 +180,14 @@ int main() {
     //====================================================================================================================================================================
 
     //GPS INITIALIZATION=======================================================================================================================
-    //GNSS = std::make_shared<ublox_neo_m8n_uart>(uart0, 12, 13, 9600);
-    //LCD->print_with_delay("GNSS initialized!", delay_ms);
+    GNSS = std::make_shared<ublox_neo_m8n_uart>(uart1, 4, 5, 9600);
+    LCD->print_with_delay("GNSS initialized!", delay_ms);
     //====================================================================================================================================================================
     
     LCD->print("running...");
     
     while (true) {
-  
+
         //wifi_controller.blink_on_chip_LED();  
 
         if(!micro_ros_initialized && micro_ros_utility::check_if_agent_is_available()) {//initializing the micro ros structure such as publishers and enviroment, if and only if the agent was pinged sucsussfully for the first time
@@ -237,7 +236,8 @@ int main() {
         }
         else {//if agent isnt connected, call whatever local functions
 
-            //gnss_print_to_lcd();
+            printf("calling GNSS...\n");
+            gnss_print_to_lcd();
             
         };
         

@@ -17,7 +17,8 @@ class wifi_chip_controller {
 
     public:
 
-    void power_on_chip_LED(bool power_state);
+    void turn_LED_on();
+    void turn_LED_off();
     void initialize_on_chip_LED_blinking_behaviour(const uint32_t& delay_ms);
     void blink_on_chip_LED();
 
@@ -26,6 +27,6 @@ class wifi_chip_controller {
     std::string get_ip_address();
 
     void shutdown();
-    wifi_chip_controller();
+    wifi_chip_controller(const bool& power_LED_on, const uint32_t& CYW43_COUNTRY);
 
 };

@@ -11,10 +11,10 @@ void UART_Controller::read_blocking(uint8_t* buffer_to_store_read_data, const si
 
 };
 
-uint8_t UART_Controller::calculate_checksum(const uint8_t* buffer_containing_recieved_data, const size_t& buffer_size) {
+uint8_t UART_Controller::calculate_checksum(uint8_t* buffer_containing_recieved_data, const size_t& buffer_size, const size_t& starting_index = 0) {
 
     uint8_t checksum = 0;
-    for (size_t i = 0; i < buffer_size; i++) {
+    for (size_t i = starting_index; i < buffer_size; i++) {
 
         checksum ^= buffer_containing_recieved_data[i]; //XOR
 
@@ -23,10 +23,27 @@ uint8_t UART_Controller::calculate_checksum(const uint8_t* buffer_containing_rec
     return checksum;
 
 };
-bool UART_Controller::validate_checksum(const uint8_t* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size) {
+bool UART_Controller::validate_checksum(uint8_t* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size, const size_t& starting_index = 0) {
 
-    //we subtract 1 from the size to avoid the checksum byte
-    return recieved_checksum == this->calculate_checksum(buffer_containing_recieved_data, buffer_size - 1);
+    return recieved_checksum == this->calculate_checksum(buffer_containing_recieved_data, buffer_size, starting_index);
+
+};
+
+uint8_t UART_Controller::calculate_checksum(char* buffer_containing_recieved_data, const size_t& buffer_size, const size_t& starting_index = 0) {
+
+    uint8_t checksum = 0;
+    for (size_t i = starting_index; i < buffer_size; i++) {
+
+        checksum ^= buffer_containing_recieved_data[i]; //XOR
+
+    };
+
+    return checksum;
+
+};
+bool UART_Controller::validate_checksum(char* buffer_containing_recieved_data, const uint8_t& recieved_checksum, const size_t& buffer_size, const size_t& starting_index = 0) {
+
+    return recieved_checksum == this->calculate_checksum(buffer_containing_recieved_data, buffer_size, starting_index);
 
 };
 

@@ -6,6 +6,7 @@
 #include <ctime>
 
 #include "uart_controller/uart_controller.h"
+#include "serial_communication_utility/serial_communication_utility.h"
 
 class ublox_neo_m8n_uart {
 
@@ -14,16 +15,15 @@ class ublox_neo_m8n_uart {
 
     UART_Controller uart_controller;
 
-    char buffer[128];
-    size_t buffer_index;
+    char buffer[85*12];
 
     std::string timestamp;
     double latitude, longitude, altitude;
     uint8_t fix_quality;
     uint8_t n_satellites;
     double HDOP;
-    double PDOP;
     double VDOP;
+    double PDOP;
     double speed_over_ground_in_knots;
     double track_angle_in_degrees;
     std::string date;
@@ -31,15 +31,14 @@ class ublox_neo_m8n_uart {
     double magnetic_track;
     double speed_in_Km_per_h;
     
-    bool validate_nmea_checksum(const char* sentence);
     double convert_to_decimal_degrees(const char* raw_coordinates, const char* direction);
 
-    void parse_if_GNGGA(const char* line);
-    void parse_if_GNGSA(const char* line);
-    void parse_if_GNGSV(const char* line);
-    void parse_if_GNRMC(const char* line);
-    void parse_if_GNVTG(const char* line);
-    void parse_NMEA(const char* line);
+    void parse_GNGGA(char* line);
+    void parse_GNGSA(char* line);
+    void parse_GNGSV(char* line);
+    void parse_GNRMC(char* line);
+    void parse_GNVTG(char* line);
+    void parse_NMEA(char* line);
 
     public:
 

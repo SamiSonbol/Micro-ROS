@@ -1,0 +1,145 @@
+{
+	"archive" : {},
+	"artifacts" : 
+	[
+		{
+			"path" : "lib/libmath.a"
+		}
+	],
+	"backtrace" : 2,
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"add_library",
+			"add_library_from_explicit_source_and_include_folder_paths",
+			"add_compile_definitions",
+			"target_include_directories"
+		],
+		"files" : 
+		[
+			"/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/helper_functions.cmake",
+			"/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/math/CMakeLists.txt",
+			"CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 1
+			},
+			{
+				"command" : 1,
+				"file" : 1,
+				"line" : 2,
+				"parent" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 39,
+				"parent" : 1
+			},
+			{
+				"file" : 2
+			},
+			{
+				"command" : 2,
+				"file" : 2,
+				"line" : 31,
+				"parent" : 3
+			},
+			{
+				"command" : 2,
+				"file" : 2,
+				"line" : 30,
+				"parent" : 3
+			},
+			{
+				"command" : 2,
+				"file" : 2,
+				"line" : 29,
+				"parent" : 3
+			},
+			{
+				"command" : 3,
+				"file" : 0,
+				"line" : 40,
+				"parent" : 1
+			}
+		]
+	},
+	"compileGroups" : 
+	[
+		{
+			"compileCommandFragments" : 
+			[
+				{
+					"fragment" : " -ffunction-sections -fdata-sections -g -std=gnu++23"
+				}
+			],
+			"defines" : 
+			[
+				{
+					"backtrace" : 4,
+					"define" : "PICO_STDIO_DEFAULT_CRLF=0"
+				},
+				{
+					"backtrace" : 5,
+					"define" : "PICO_STDIO_ENABLE_CRLF_SUPPORT=0"
+				},
+				{
+					"backtrace" : 6,
+					"define" : "PICO_UART_ENABLE_CRLF_SUPPORT=0"
+				}
+			],
+			"includes" : 
+			[
+				{
+					"backtrace" : 7,
+					"path" : "/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/math/include"
+				}
+			],
+			"language" : "CXX",
+			"languageStandard" : 
+			{
+				"backtraces" : 
+				[
+					2
+				],
+				"standard" : "23"
+			},
+			"sourceIndexes" : 
+			[
+				0
+			]
+		}
+	],
+	"id" : "math::@4d5b2570f4c7479d4ef4",
+	"name" : "math",
+	"nameOnDisk" : "libmath.a",
+	"paths" : 
+	{
+		"build" : "deps/math",
+		"source" : "/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/math"
+	},
+	"sourceGroups" : 
+	[
+		{
+			"name" : "Source Files",
+			"sourceIndexes" : 
+			[
+				0
+			]
+		}
+	],
+	"sources" : 
+	[
+		{
+			"backtrace" : 2,
+			"compileGroupIndex" : 0,
+			"path" : "/mnt/82F461BDF461B3D7/ROS2_WORKSPACE/Micro-ROS/pico_w_libraries/math/src/math.cpp",
+			"sourceGroupIndex" : 0
+		}
+	],
+	"type" : "STATIC_LIBRARY"
+}
